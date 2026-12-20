@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import random
+import shutil
 
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -20,7 +21,7 @@ MAX_WORKERS = int(os.environ.get("NCPUS") or os.environ.get("PBS_NCPUS") or 1)
 # USER CONFIGURATION
 # ==============================================================================
 USER = os.environ.get("USER")
-pdy = "20261219"
+pdy = "20261220"
 cyc = "00"
 
 # Mode: "SINGLE": provide a station #
@@ -30,28 +31,25 @@ cyc = "00"
 #RUN_MODE = "SINGLE"
 RUN_MODE = "RANDOM"
 SINGLE_STATION = "476860"
-RANDOM_COUNT = 10
+RANDOM_COUNT = 5
 RANDOM_SEED = None
 
-STALIST_FILE = (
-    "/lfs/h1/ops/prod/packages/gfs.v16.3.36/parm/product/"
-    "bufr_stalist.meteo.gfs"
-)
-PROD_PATH = (
-    f"/lfs/h1/ops/prod/com/gfs/v16.3/gfs.{pdy}/{cyc}/atmos/"
-    f"bufr.t{cyc}z"
-)
-EXPR_PATH = (
-    f"/lfs/h2/emc/gfstemp/emc.global/ecflow/comroot/ops/para/"
-    f"com/gfs/v17.0/gfs.{pdy}/{cyc}/products/atmos/bufr"
-)
-LOG_PATH = f"/lfs/h2/emc/ptmp/{USER}/bufr_test_logs/gfs.{pdy}_{cyc}_exp4"
+
+STALIST_FILE    = f"/lfs/h1/ops/prod/packages/gfs.v16.3.36/parm/product/bufr_stalist.meteo.gfs"
+
+# Set data and log paths
+PROD_PATH = f"/lfs/h1/ops/prod/com/gfs/v16.3/gfs.{pdy}/{cyc}/atmos/bufr.t{cyc}z"
+#EXPR_PATH = f"/lfs/h1/ops/prod/com/gfs/v16.3/gfs.{pdy}/{cyc}/atmos/bufr.t{cyc}z"
+EXPR_PATH = f"/lfs/h2/emc/gfstemp/emc.global/ecflow/comroot/ops/para/com/gfs/v17.0/gfs.{pdy}/{cyc}/products/atmos/bufr"
+LOG_PATH = f"/lfs/h2/emc/ptmp/{USER}/bufr_test_logs/gfs.{pdy}_{cyc}_vertical"
+
+if os.path.exists(LOG_PATH):
+    shutil.rmtree(LOG_PATH)
+
+os.makedirs(LOG_PATH, exist_ok=True)
 
 SAVE_DEBUFR_TXT = True
-DEBUFR_CMD = (
-    "/apps/ops/prod/nco/intel/19.1.3.304/util_shared.v1.5.1/"
-    "bin/debufr"
-)
+DEBUFR_CMD = "/apps/ops/prod/nco/intel/19.1.3.304/util_shared.v1.5.1/bin/debufr"
 
 # Vertical profile thresholds (64 levels, absolute difference)
 PROFILE_THRESHOLDS = {
@@ -95,9 +93,7 @@ PLOT_SURFACE_VARS = {"U10M"}
 
 # None = plot all profile variables and all available levels.
 # A dictionary = plot only the listed variables and levels.
-PLOT_PROFILE_SELECTION = {
-    "PRES": {30},
-}
+PLOT_PROFILE_SELECTION = { "PRES": {30} }
 
 # ==============================================================================
 # TRUE VERTICAL PROFILE PLOT CONFIGURATION
@@ -114,7 +110,7 @@ VERTICAL_PROFILE_LEVEL_MIN = 1
 VERTICAL_PROFILE_LEVEL_MAX = 64
 
 # Output directory under LOG_PATH/plots
-VERTICAL_PROFILE_OUTPUT_DIR = "vertical_profiles"
+#VERTICAL_PROFILE_OUTPUT_DIR = "vertical_profiles"
 
 # ==============================================================================
 # PARSING CONFIGURATION
@@ -533,10 +529,12 @@ def generate_true_vertical_profiles(records, plot_dir, plt):
     One PNG per variable and selected forecast hour.
     """
 
-    output_dir = os.path.join(
-        plot_dir,
-        VERTICAL_PROFILE_OUTPUT_DIR,
-    )
+#   output_dir = os.path.join(
+#       plot_dir,
+#       VERTICAL_PROFILE_OUTPUT_DIR,
+#   )
+
+    output_dir = plot_dir
     os.makedirs(output_dir, exist_ok=True)
 
     # ----------------------------------------------------------
@@ -770,7 +768,7 @@ def generate_true_vertical_profiles(records, plot_dir, plt):
     )
 
 
-def generate_diff_plots(stations):
+def generate_diff_plots(stations): 
     """Generate selected DIFF=EXPR-PROD plots for surface and profile data."""
     try:
         import matplotlib
@@ -853,30 +851,155 @@ def generate_diff_plots(stations):
                 fontsize=7,
             )
 
-    def make_plot(data, filename, title, vertical=False):
+
+    def make_plot(data, filename, title, vertical=False, show_mean=False):
         """Create and save one variable or variable/level plot."""
         if not data:
             return
 
         fig, ax = plt.subplots(figsize=(12, 6))
+
+        # Individual station differences.
         ax.scatter(
             [r["forecast_hour"] for r in data],
             [r["diff"] for r in data],
-            s=12, alpha=0.35, label="All stations",
+            s=12,
+            alpha=0.35,
+            label="All Stations",
         )
-        mark_extremes(ax, data, vertical=vertical)
-        ax.axhline(0, linestyle="--", linewidth=1)
+
+#        # Mean difference across stations at each forecast hour.
+#       if show_mean:
+#           fhr_diffs = defaultdict(list)
+
+#           for record in data:
+#               fhr_diffs[record["forecast_hour"]].append(
+#                   record["diff"]
+#               )
+
+#           mean_fhrs = sorted(fhr_diffs)
+
+#           mean_diffs = [
+#               sum(fhr_diffs[fhr]) / len(fhr_diffs[fhr])
+#               for fhr in mean_fhrs
+#           ]
+
+#           ax.plot(
+#               mean_fhrs,
+#               mean_diffs,
+#               marker="o",
+#               markersize=5,
+#               linewidth=2.2,
+#               label="Mean (All Stations)",
+#               zorder=4,
+#           )
+# Mean difference across stations at each forecast hour.
+if show_mean:
+    fhr_diffs = defaultdict(list)
+
+    for record in data:
+        fhr_diffs[record["forecast_hour"]].append(
+            record["diff"]
+        )
+
+    mean_fhrs = sorted(fhr_diffs)
+
+    # Mean curve
+    mean_diffs = [
+        np.mean(fhr_diffs[fhr])
+        for fhr in mean_fhrs
+    ]
+
+    ax.plot(
+        mean_fhrs,
+        mean_diffs,
+        color="blue",
+        linestyle="-",
+        marker="o",
+        markersize=5,
+        linewidth=2.2,
+        label="Mean (All Stations)",
+        zorder=4,
+    )
+
+    # Median curve -- INSERT HERE
+    median_diffs = [
+        np.median(fhr_diffs[fhr])
+        for fhr in mean_fhrs
+    ]
+
+    ax.plot(
+        mean_fhrs,
+        median_diffs,
+        color="darkorange",
+        linestyle="--",
+        marker="s",
+        markersize=4,
+        linewidth=2,
+        label="Median (All Stations)",
+        zorder=5,
+    )
+
+# Top 5 and Bottom 5
+mark_extremes(ax, data, vertical=vertical)
+
+# Zero reference line
+ax.axhline(0, linestyle="--", linewidth=1)
+
+# Title with date and cycle
+ax.set_title(
+    f"{title}\nPDY: {pdy}  CYC: {cyc}Z"
+)
+
+
+        # Top 5 and Bottom 5.
+#       mark_extremes(ax, data, vertical=vertical)
+#
+#       # Zero difference reference line.
+#       ax.axhline(0, linestyle="--", linewidth=1)
+#
+#       # Title with date and cycle
+#       ax.set_title(
+#           f"{title}\nPDY: {pdy}  CYC: {cyc}Z"
+#       )
+
         ax.set_xlabel("Forecast Lead Time (hours)")
         ax.set_ylabel("DIFF = EXPR - PROD")
         ax.set_title(title)
         ax.grid(True, alpha=0.3)
         ax.legend()
-        fig.tight_layout()
 
+        fig.tight_layout()
         output = os.path.join(plot_dir, filename)
         fig.savefig(output, dpi=150)
         plt.close(fig)
+
         print(f"  Saved plot: {output}")
+
+#   def make_plot(data, filename, title, vertical=False):
+#       """Create and save one variable or variable/level plot."""
+#       if not data:
+#           return
+
+#       fig, ax = plt.subplots(figsize=(12, 6))
+#       ax.scatter(
+#           [r["forecast_hour"] for r in data],
+#           [r["diff"] for r in data],
+#           s=12, alpha=0.35, label="All stations",
+#       )
+#       mark_extremes(ax, data, vertical=vertical)
+#       ax.axhline(0, linestyle="--", linewidth=1)
+#       ax.set_xlabel("Forecast Lead Time (hours)")
+#       ax.set_ylabel("DIFF = EXPR - PROD")
+#       ax.set_title(title)
+#       ax.grid(True, alpha=0.3)
+#       ax.legend()
+#       fig.tight_layout()
+
+#       output = os.path.join(plot_dir, filename)
+#       fig.savefig(output, dpi=150)
+#       plt.close(fig)
+#       print(f"  Saved plot: {output}")
 
     # --------------------------------------------------------------------------
     # Surface plots: selected variables only
@@ -905,6 +1028,7 @@ def generate_diff_plots(stations):
             data,
             f"surface_{var}.png",
             f"Surface Variable: {var} (EXPR - PROD)",
+            show_mean=True,
         )
 
     # --------------------------------------------------------------------------
@@ -1076,3 +1200,54 @@ if __name__ == "__main__":
     generate_diff_plots(stations)
     print("\nBUFR comparison and plotting completed.")
 
+
+dir_main = "/home/people/emc/www/htdocs/gmb/wx20cb/BUFR"
+dir_new = f"Compare.{pdy}{cyc}"
+remote_dir = f"{dir_main}/{dir_new}"
+
+# Create remote directory
+subprocess.run(
+    ["ssh", "-l", "bocui", "emcrzdm",
+     f"mkdir -p {remote_dir}"],
+    check=True,
+)
+
+# Copy all PNG images from LOG_PATH/plots
+png_files = glob.glob(os.path.join(LOG_PATH, "plots", "*.png"))
+
+if png_files:
+    subprocess.run(
+        ["scp", *png_files, f"bocui@emcrzdm:{remote_dir}/"],
+        check=True,
+    )
+else:
+    print("WARNING: No PNG files found in LOG_PATH/plots")
+
+# Copy existing a* and i* files into the new remote directory
+subprocess.run(
+    ["ssh", "-l", "bocui", "emcrzdm",
+     f"cp -p {dir_main}/a* {remote_dir}/"],
+    check=True,
+)
+
+subprocess.run(
+    ["ssh", "-l", "bocui", "emcrzdm",
+     f"cp -p {dir_main}/i* {remote_dir}/"],
+    check=True,
+)
+
+# Update dir_new.txt
+subprocess.run(
+    ["ssh", "-l", "bocui", "emcrzdm",
+     f"echo '{dir_new}' > {dir_main}/dir_new.txt"],
+    check=True,
+)
+
+# Append the new directory name to allow.cfg
+subprocess.run(
+    ["ssh", "-l", "bocui", "emcrzdm",
+     f"cat {dir_main}/dir_new.txt >> {dir_main}/allow.cfg"],
+    check=True,
+)
+
+print(f"Successfully published plots to {remote_dir}")
