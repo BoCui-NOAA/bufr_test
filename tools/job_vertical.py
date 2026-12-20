@@ -10,6 +10,7 @@ import sys
 import tempfile
 import random
 import shutil
+import numpy as np
 
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -710,11 +711,22 @@ def generate_true_vertical_profiles(records, plot_dir, plt):
             )
 
             ax.set_title(
-                f"True Vertical Profile: {var}\n"
+                f"Vertical Profile: {var}\nPDY: {pdy}  CYC: {cyc}Z  "
                 f"Forecast Hour: F{forecast_hour:g} | "
                 f"Stations: {len(set(r['station'] for r in data))}",
                 fontsize=13,
             )
+
+#          ax.set_title(
+#              f"{variable} {level_name}\n"
+#              f"Valid time: {valid_time}  "
+#              f"Forecast hour: F{forecast_hour:03d}"
+#          )
+
+#          ax.set_title(
+#              f"{variable} {level_name}\n"
+#              f"Date: {date}  Cycle: {cycle}"
+#          )
 
             ax.grid(
                 True,
@@ -857,6 +869,8 @@ def generate_diff_plots(stations):
         if not data:
             return
 
+        run_info = f"PDY: {pdy}  CYC: {cyc}Z"
+
         fig, ax = plt.subplots(figsize=(12, 6))
 
         # Individual station differences.
@@ -868,104 +882,72 @@ def generate_diff_plots(stations):
             label="All Stations",
         )
 
-#        # Mean difference across stations at each forecast hour.
-#       if show_mean:
-#           fhr_diffs = defaultdict(list)
+        # Mean difference across stations at each forecast hour.
+        if show_mean:
+            fhr_diffs = defaultdict(list)
 
-#           for record in data:
-#               fhr_diffs[record["forecast_hour"]].append(
-#                   record["diff"]
-#               )
+            for record in data:
+                fhr_diffs[record["forecast_hour"]].append(
+                    record["diff"]
+                )
 
-#           mean_fhrs = sorted(fhr_diffs)
+            mean_fhrs = sorted(fhr_diffs)
+            mean_diffs = [
+                sum(fhr_diffs[fhr]) / len(fhr_diffs[fhr])
+                for fhr in mean_fhrs
+            ]
 
 #           mean_diffs = [
-#               sum(fhr_diffs[fhr]) / len(fhr_diffs[fhr])
+#               np.mean(fhr_diffs[fhr])
 #               for fhr in mean_fhrs
 #           ]
 
-#           ax.plot(
-#               mean_fhrs,
-#               mean_diffs,
-#               marker="o",
-#               markersize=5,
-#               linewidth=2.2,
-#               label="Mean (All Stations)",
-#               zorder=4,
-#           )
-# Mean difference across stations at each forecast hour.
-if show_mean:
-    fhr_diffs = defaultdict(list)
+            ax.plot(
+                mean_fhrs,
+                mean_diffs,
+                color="blue",
+                linestyle="-",
+                marker="o",
+                markersize=5,
+                linewidth=2.2,
+                label="Mean (All Stations)",
+                zorder=4,
+            )
 
-    for record in data:
-        fhr_diffs[record["forecast_hour"]].append(
-            record["diff"]
-        )
+            # Median curve -- INSERT HERE
+            median_diffs = [
+            np.median(fhr_diffs[fhr])
+            for fhr in mean_fhrs
+            ]
 
-    mean_fhrs = sorted(fhr_diffs)
 
-    # Mean curve
-    mean_diffs = [
-        np.mean(fhr_diffs[fhr])
-        for fhr in mean_fhrs
-    ]
-
-    ax.plot(
-        mean_fhrs,
-        mean_diffs,
-        color="blue",
-        linestyle="-",
-        marker="o",
-        markersize=5,
-        linewidth=2.2,
-        label="Mean (All Stations)",
-        zorder=4,
-    )
-
-    # Median curve -- INSERT HERE
-    median_diffs = [
-        np.median(fhr_diffs[fhr])
-        for fhr in mean_fhrs
-    ]
-
-    ax.plot(
-        mean_fhrs,
-        median_diffs,
-        color="darkorange",
-        linestyle="--",
-        marker="s",
-        markersize=4,
-        linewidth=2,
-        label="Median (All Stations)",
-        zorder=5,
-    )
-
-# Top 5 and Bottom 5
-mark_extremes(ax, data, vertical=vertical)
-
-# Zero reference line
-ax.axhline(0, linestyle="--", linewidth=1)
-
-# Title with date and cycle
-ax.set_title(
-    f"{title}\nPDY: {pdy}  CYC: {cyc}Z"
-)
+            ax.plot(
+                mean_fhrs,
+                median_diffs,
+                color="darkorange",
+                linestyle="--",
+                marker="s",
+                markersize=4,
+                linewidth=2,
+                label="Median (All Stations)",
+                zorder=5,
+            )
 
 
         # Top 5 and Bottom 5.
-#       mark_extremes(ax, data, vertical=vertical)
-#
-#       # Zero difference reference line.
-#       ax.axhline(0, linestyle="--", linewidth=1)
-#
-#       # Title with date and cycle
-#       ax.set_title(
-#           f"{title}\nPDY: {pdy}  CYC: {cyc}Z"
-#       )
+        mark_extremes(ax, data, vertical=vertical)
 
+        # Zero difference reference line.
+        ax.axhline(0, linestyle="--", linewidth=1)
+
+        # Forecast hour axis: 12-hour increments
+        ax.set_xticks(np.arange(0, 181, 12))
+        ax.set_xlim(0, 180)
         ax.set_xlabel("Forecast Lead Time (hours)")
         ax.set_ylabel("DIFF = EXPR - PROD")
-        ax.set_title(title)
+#       ax.set_title(title)
+        ax.set_title(f"{title}\n{run_info}")
+
         ax.grid(True, alpha=0.3)
         ax.legend()
 
